@@ -1,0 +1,4 @@
+name,email,role,expectedStatus
+Alice,alice@example.com,tester,201
+Bob,bob@example.com,viewer,201
+Bad Row,not-an-email,tester,422

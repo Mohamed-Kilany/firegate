@@ -1,0 +1,16 @@
+version: 1
+name: OAuth2 client credentials
+scenarios:
+  - name: Machine-to-machine call
+    steps:
+      - name: GET reports
+        request:
+          method: GET
+          url: "{{baseUrl}}/reports"
+          auth:
+            type: oauth2ClientCredentials
+            tokenUrl: "{{baseUrl}}/oauth/token"
+            clientId: "{{env.CLIENT_ID}}"
+            clientSecret: "{{env.CLIENT_SECRET}}"
+            scope: reports.read
+        expect: { status: 200 }

@@ -1,0 +1,22 @@
+version: 1
+name: Upload and forms
+scenarios:
+  - name: Upload avatar
+    variables: { userId: 1 }
+    steps:
+      - name: Multipart upload
+        request:
+          method: POST
+          url: "{{baseUrl}}/users/{{userId}}/avatar"
+          bodyMultipart:
+            fields: { caption: profile }
+            files: { file: data/avatar.png }
+        expect: { status: 200 }
+  - name: Legacy form login
+    steps:
+      - name: Form post
+        request:
+          method: POST
+          url: "{{baseUrl}}/legacy/login"
+          bodyForm: { username: "{{env.TEST_EMAIL}}", password: "{{env.TEST_PASSWORD}}" }
+        expect: { status: [200, 302] }

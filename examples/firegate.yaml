@@ -1,0 +1,11 @@
+version: 1
+name: Example API verification
+defaults:
+  timeoutMs: 10000
+  headers: { Accept: application/json }
+environments:
+  local:   { baseUrl: http://localhost:8080 }
+  staging: { baseUrl: https://staging.example.com }
+  prod:    { baseUrl: https://api.example.com }
+variables:
+  apiVersion: v1

@@ -1,0 +1,13 @@
+version: 1
+name: Data-driven validation
+scenarios:
+  - name: Create users from rows
+    data: { file: data/users.csv }
+    steps:
+      - name: Create {{name}}
+        request:
+          method: POST
+          url: "{{baseUrl}}/users"
+          body: { name: "{{name}}", email: "{{email}}", role: "{{role}}" }
+        expect:
+          status: "{{expectedStatus}}"

@@ -1,0 +1,16 @@
+version: 1
+name: Contract strictness
+tags: [contract]
+scenarios:
+  - name: User payload matches contract exactly
+    steps:
+      - name: GET user 1
+        request: { method: GET, url: "{{baseUrl}}/users/1" }
+        expect:
+          status: 200
+          schema: schemas/user.json   # strict: additionalProperties false
+          headers:
+            - { name: Content-Type, contains: application/json }
+          json:
+            - { path: $.email, matches: "^[^@]+@[^@]+$" }
+            - { path: $.password, absent: true }

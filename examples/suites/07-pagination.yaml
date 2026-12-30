@@ -1,0 +1,19 @@
+version: 1
+name: Pagination walk
+scenarios:
+  - name: Walk all pages
+    steps:
+      - name: List users paginated
+        request:
+          method: GET
+          url: "{{baseUrl}}/users"
+          query: { limit: 50 }
+        paginate:
+          nextPath: $.next          # URL of next page, null ends walk
+          itemsPath: $.items
+          maxPages: 100
+        expect:
+          status: 200
+          json:
+            - { path: $.items, each: { path: $.id, type: integer } }
+        extract: { totalUsers: "$.items|count" }

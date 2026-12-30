@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FireGate</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+  <nav id="rail">
+    <div class="rail-logo" title="FireGate">FG</div>
+    <button class="rail-btn active" data-view="editor" title="Suites">▦</button>
+    <button class="rail-btn" data-view="history" title="Run history">◷</button>
+    <button class="rail-btn" data-view="environments" title="Environments">◎</button>
+    <button class="rail-btn" data-view="settings" title="Settings">⚙</button>
+    <div class="rail-spacer"></div>
+    <button class="rail-btn" id="themeBtn" title="Toggle theme">◐</button>
+  </nav>
+
+  <aside id="treePane">
+    <div class="pane-head">
+      <span id="wsName">Workspace</span>
+      <span class="head-actions">
+        <button id="newSuiteBtn" title="New suite">＋</button>
+        <button id="importBtn" title="Import Postman / OpenAPI / curl">⇩</button>
+        <button id="refreshBtn" title="Reload from files">⟳</button>
+      </span>
+    </div>
+    <input id="treeSearch" type="search" placeholder="Search suites, scenarios, steps…">
+    <div id="tree"></div>
+    <div id="issuesBox"></div>
+  </aside>
+
+  <main id="mainPane">
+    <div id="topbar">
+      <label>Env
+        <select id="envSelect"></select>
+      </label>
+      <button id="runStepBtn" title="Run selected step (Ctrl+Enter)">▶ Step</button>
+      <button id="runScenarioBtn" title="Run selected scenario">▶ Scenario</button>
+      <button id="runSuiteBtn" title="Run selected suite">▶ Suite</button>
+      <button id="runAllBtn" class="primary" title="Run the whole gate">▶▶ Run gate</button>
+      <span id="runSummary"></span>
+      <span class="spacer"></span>
+      <button id="paletteBtn" title="Command palette (Ctrl+K)">⌘K</button>
+      <button id="consoleBtn" title="Toggle console">Console</button>
+    </div>
+
+    <section id="editorView">
+      <div id="tabsBar"></div>
+      <div id="requestBar">
+        <select id="methodSelect">
+          <option>GET</option><option>POST</option><option>PUT</option>
+          <option>PATCH</option><option>DELETE</option><option>HEAD</option><option>OPTIONS</option>
+        </select>
+        <input id="urlInput" type="text" spellcheck="false" placeholder="{{baseUrl}}/path">
+        <button id="sendBtn" class="primary">Send</button>
+        <button id="snippetBtn" title="Export code snippet">Code</button>
+        <button id="yamlBtn" title="View / edit the YAML file">YAML</button>
+      </div>
+      <div id="editorTabs">
+        <button data-tab="params" class="active">Params</button>
+        <button data-tab="headers">Headers</button>
+        <button data-tab="auth">Auth</button>
+        <button data-tab="body">Body</button>
+        <button data-tab="assertions">Assertions</button>
+        <button data-tab="extract">Extract</button>
+        <button data-tab="flow">Flow</button>
+      </div>
+      <div id="tabBody"></div>
+      <div id="yamlPane" hidden>
+        <div class="yaml-head"><span id="yamlFile"></span><button id="yamlSaveBtn" class="primary">Save file</button></div>
+        <textarea id="yamlText" spellcheck="false"></textarea>
+      </div>
+    </section>
+
+    <section id="historyView" hidden>
+      <h2>Run history</h2>
+      <div id="historyList"></div>
+      <pre id="historyDetail"></pre>
+    </section>
+
+    <section id="environmentsView" hidden>
+      <h2>Environments</h2>
+      <p class="hint">Variables per environment, stored in firegate.yaml. Secrets belong in the OS environment or .env, referenced as {{env.NAME}} — never here.</p>
+      <div id="envList"></div>
+      <div class="row">
+        <input id="newEnvName" placeholder="new environment name">
+        <button id="addEnvBtn">Add environment</button>
+      </div>
+    </section>
+
+    <section id="settingsView" hidden>
+      <h2>Settings</h2>
+      <label class="row">Theme
+        <select id="setTheme"><option value="light">Light</option><option value="dark">Dark</option></select>
+      </label>
+      <label class="row">Font size
+        <input id="setFont" type="number" min="11" max="18">
+      </label>
+      <label class="row">Default environment
+        <input id="setEnv" type="text">
+      </label>
+      <button id="saveSettingsBtn" class="primary">Save settings</button>
+      <p class="hint">Settings live in ~/.firegate/settings.json. Suite definitions always live in workspace files.</p>
+    </section>
+
+    <div id="consolePane" hidden>
+      <div class="console-head"><span>Console</span><button id="consoleClear">Clear</button></div>
+      <pre id="consoleLog"></pre>
+    </div>
+  </main>
+
+  <aside id="responsePane">
+    <div class="pane-head"><span>Response</span><span id="respMeta"></span></div>
+    <div id="assertionsBox"></div>
+    <div id="respTabs">
+      <button data-rtab="body" class="active">Body</button>
+      <button data-rtab="headers">Headers</button>
+      <button data-rtab="request">Request sent</button>
+      <button data-rtab="extracted">Extracted</button>
+    </div>
+    <pre id="respBody">Run a step to see the response.</pre>
+  </aside>
+</div>
+
+<div id="modal" hidden>
+  <div id="modalCard">
+    <div id="modalHead"><span id="modalTitle"></span><button id="modalClose">✕</button></div>
+    <div id="modalBody"></div>
+  </div>
+</div>
+
+<div id="palette" hidden>
+  <input id="paletteInput" type="text" placeholder="Type a command…">
+  <div id="paletteList"></div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

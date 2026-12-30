@@ -1,0 +1,15 @@
+version: 1
+name: Async job polling
+scenarios:
+  - name: Export job completes
+    steps:
+      - name: Start export
+        request: { method: POST, url: "{{baseUrl}}/exports" }
+        expect: { status: 202 }
+        extract: { jobId: $.id }
+      - name: Poll until done
+        request: { method: GET, url: "{{baseUrl}}/exports/{{jobId}}" }
+        poll: { timeoutMs: 60000, intervalMs: 2000 }
+        expect:
+          status: 200
+          json: [ { path: $.state, equals: completed } ]

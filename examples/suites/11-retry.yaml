@@ -1,0 +1,9 @@
+version: 1
+name: Retry transient failures
+scenarios:
+  - name: Flaky gateway eventually answers
+    steps:
+      - name: GET report
+        request: { method: GET, url: "{{baseUrl}}/reports/daily" }
+        retry: { attempts: 3, onStatus: [502, 503, 504], delayMs: 500 }
+        expect: { status: 200, maxDurationMs: 5000 }

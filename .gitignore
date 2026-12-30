@@ -1,0 +1,4 @@
+.firegate/
+reports/
+dist/
+*.test

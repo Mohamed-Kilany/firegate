@@ -1,0 +1,38 @@
+version: 1
+name: Users CRUD flow
+tags: [users, flow]
+setup:
+  - name: Login for a token
+    steps:
+      - name: Login
+        request:
+          method: POST
+          url: "{{baseUrl}}/auth/login"
+          body: { email: "{{env.TEST_EMAIL}}", password: "{{env.TEST_PASSWORD}}" }
+        expect: { status: 200 }
+        extract: { token: $.accessToken }
+scenarios:
+  - name: Create, fetch, update, delete user
+    steps:
+      - name: Create user
+        request:
+          method: POST
+          url: "{{baseUrl}}/{{apiVersion}}/users"
+          headers: { Authorization: "Bearer {{token}}" }
+          body: { name: "{{random.name}}", email: "{{random.email}}" }
+        expect:
+          status: 201
+          schema: schemas/user.json
+        extract: { userId: $.id }
+      - name: Fetch created user
+        request: { method: GET, url: "{{baseUrl}}/{{apiVersion}}/users/{{userId}}" }
+        expect:
+          status: 200
+          json: [ { path: $.id, equals: "{{userId}}" } ]
+      - name: Delete user (cleanup)
+        cleanup: true
+        request:
+          method: DELETE
+          url: "{{baseUrl}}/{{apiVersion}}/users/{{userId}}"
+          headers: { Authorization: "Bearer {{token}}" }
+        expect: { status: [200, 204] }

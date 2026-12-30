@@ -1,0 +1,25 @@
+version: 1
+name: Negative and error contract
+tags: [negative]
+scenarios:
+  - name: Missing user returns error shape
+    steps:
+      - name: GET unknown user
+        request: { method: GET, url: "{{baseUrl}}/users/999999" }
+        expect:
+          status: 404
+          schema: schemas/error.json
+          json:
+            - { path: $.error.code, equals: USER_NOT_FOUND }
+  - name: Invalid body is rejected
+    steps:
+      - name: POST empty user
+        request:
+          method: POST
+          url: "{{baseUrl}}/users"
+          body: { }
+        expect:
+          status: 422
+          json:
+            - { path: $.error.fields, type: array }
+            - { path: $.error.fields, count: 2 }

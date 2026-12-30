@@ -1,0 +1,13 @@
+version: 1
+name: Smoke
+tags: [smoke]
+scenarios:
+  - name: Health endpoint is up
+    steps:
+      - name: GET health
+        request: { method: GET, url: "{{baseUrl}}/health" }
+        expect:
+          status: 200
+          maxDurationMs: 1000
+          json:
+            - { path: $.status, equals: ok }

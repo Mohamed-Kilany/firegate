@@ -1,0 +1,22 @@
+version: 1
+name: Auth
+tags: [auth]
+setup:
+  - name: Login once for the suite
+    steps:
+      - name: Login
+        request:
+          method: POST
+          url: "{{baseUrl}}/auth/login"
+          body: { email: "{{env.TEST_EMAIL}}", password: "{{env.TEST_PASSWORD}}" }
+        expect: { status: 200 }
+        extract: { token: $.accessToken }
+scenarios:
+  - name: Protected endpoint accepts token
+    steps:
+      - name: GET profile
+        request:
+          method: GET
+          url: "{{baseUrl}}/profile"
+          auth: { type: bearer, token: "{{token}}" }
+        expect: { status: 200, schema: schemas/user.json }
