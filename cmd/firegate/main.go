@@ -19,14 +19,15 @@ import (
 	"github.com/Mohamed-Kilany/firegate/internal/stubapi"
 )
 
-var version = "0.1.0-dev"
+var version = "0.1.1"
 
 func main() { os.Exit(run(os.Args[1:])) }
 
 func run(args []string) int {
 	if len(args) == 0 {
-		usage()
-		return 2
+		// Double-clicked exe / bare `firegate`: open the UI on the
+		// latest known workspace (see defaultWorkspace).
+		return cmdUI(nil)
 	}
 	switch args[0] {
 	case "run":
@@ -60,6 +61,8 @@ func usage() {
 	fmt.Print(`FireGate — API contract and flow verification gate. No code, no Gherkin.
 
 Usage:
+  firegate              open the UI on the latest known workspace
+                        (double-clicking firegate.exe does this)
   firegate run [path] [--env NAME] [--tags a,b] [--var k=v] [--seed N]
                       [--parallel N] [--report console,junit,html,json]
                       [--report-dir DIR] [--fail-fast]
@@ -107,6 +110,7 @@ func cmdValidate(args []string) int {
 		fmt.Fprintln(os.Stderr, "firegate:", err)
 		return 2
 	}
+	_ = home.RememberWorkspace(root)
 	ws, issues := format.Load(root)
 	if suiteFile != "" {
 		// validate whole workspace anyway; note the target
@@ -135,6 +139,7 @@ func cmdInit(args []string) int {
 		fmt.Fprintln(os.Stderr, "firegate:", err)
 		return 2
 	}
+	_ = home.RememberWorkspace(abs)
 	fmt.Printf("created FireGate workspace in %s\nNext: firegate validate %s && firegate run --env local %s\n", abs, dir, dir)
 	return 0
 }
@@ -178,6 +183,7 @@ func cmdRun(args []string) int {
 		fmt.Fprintln(os.Stderr, "firegate:", err)
 		return 2
 	}
+	_ = home.RememberWorkspace(root)
 	ws, issues := format.Load(root)
 	for _, i := range issues {
 		if i.Warning && (suiteFile == "" || i.File == suiteFile) {
@@ -268,6 +274,39 @@ func cmdStub(args []string) int {
 	return 0
 }
 
+// defaultWorkspace picks the workspace for a bare `firegate` /
+// `firegate ui` with no path (the double-clicked-exe case):
+//  1. the latest known workspace (~/.firegate/state.json, recorded by
+//     ui/run/validate), if it still exists;
+//  2. the current directory, if it is inside a workspace;
+//  3. ~/.firegate/workspace, created with `init` content on first use,
+//     so a first double-click lands somewhere sensible and editable.
+func defaultWorkspace() (string, error) {
+	if root := home.LastWorkspace(); root != "" {
+		return root, nil
+	}
+	if cwd, err := os.Getwd(); err == nil {
+		if root, err := format.FindWorkspaceRoot(cwd); err == nil {
+			return root, nil
+		}
+	}
+	d, err := home.Dir()
+	if err != nil {
+		return "", err
+	}
+	root := filepath.Join(d, "workspace")
+	if !home.IsWorkspace(root) {
+		if err := os.MkdirAll(root, 0o755); err != nil {
+			return "", err
+		}
+		if err := format.Init(root, "My"); err != nil {
+			return "", err
+		}
+		fmt.Printf("Created a starter workspace in %s\n", root)
+	}
+	return root, nil
+}
+
 func cmdUI(args []string) int {
 	fs := flag.NewFlagSet("ui", flag.ContinueOnError)
 	port := fs.Int("port", 0, "port (0 = random)")
@@ -276,19 +315,43 @@ func cmdUI(args []string) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	root, _, err := resolveWorkspace(workspaceArg(fs))
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "firegate:", err)
-		return 2
+	var root string
+	var err error
+	if fs.NArg() > 0 {
+		root, _, err = resolveWorkspace(fs.Arg(0))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "firegate:", err)
+			return 2
+		}
+	} else {
+		root, err = defaultWorkspace()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "firegate:", err)
+			return 2
+		}
 	}
+	_ = home.RememberWorkspace(root)
 	srv := server.New(root, version)
 	url, ln, err := srv.Start(*port)
+	if err != nil && *port != 0 {
+		// Requested port busy (e.g. another FireGate already open):
+		// fall back to a free port instead of dying, which matters
+		// when the exe was double-clicked with no console to read.
+		fmt.Fprintf(os.Stderr, "firegate ui: port %d unavailable (%v), using a free port\n", *port, err)
+		url, ln, err = srv.Start(0)
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "firegate ui:", err)
 		return 2
 	}
 	defer home.ClearSession()
-	fmt.Printf("FireGate UI: %s\nWorkspace: %s\nSession: ~/.firegate/session.json (Ctrl+C to stop)\n", url, root)
+	// Print the address without the token; the browser gets the real
+	// URL and agents read the token from ~/.firegate/session.json.
+	display := url
+	if i := strings.Index(display, "?token="); i >= 0 {
+		display = display[:i]
+	}
+	fmt.Printf("FireGate UI: %s\nWorkspace: %s\nSession: ~/.firegate/session.json (Ctrl+C to stop)\n", display, root)
 	if !*noOpen {
 		openBrowser(url)
 	}

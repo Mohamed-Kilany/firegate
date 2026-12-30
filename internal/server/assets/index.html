@@ -20,15 +20,20 @@
 
   <aside id="treePane">
     <div class="pane-head">
-      <span id="wsName">Workspace</span>
+      <span class="ws-title"><span id="wsName">Workspace</span><span id="wsPath" title=""></span></span>
       <span class="head-actions">
+        <button id="openWsBtn" title="Open another workspace folder">Open</button>
         <button id="newSuiteBtn" title="New suite">＋</button>
         <button id="importBtn" title="Import Postman / OpenAPI / curl">⇩</button>
         <button id="refreshBtn" title="Reload from files">⟳</button>
       </span>
     </div>
-    <input id="treeSearch" type="search" placeholder="Search suites, scenarios, steps…">
-    <div id="tree"></div>
+    <div id="treeTools">
+      <input id="treeSearch" type="search" placeholder="Search suites, scenarios, steps…" autocomplete="off">
+      <button id="expandAllBtn" title="Expand all">⊞</button>
+      <button id="collapseAllBtn" title="Collapse all">⊟</button>
+    </div>
+    <div id="tree" tabindex="0" role="tree" aria-label="Suites, scenarios and steps"></div>
     <div id="issuesBox"></div>
   </aside>
 
@@ -70,7 +75,7 @@
       </div>
       <div id="tabBody"></div>
       <div id="yamlPane" hidden>
-        <div class="yaml-head"><span id="yamlFile"></span><button id="yamlSaveBtn" class="primary">Save file</button></div>
+        <div class="yaml-head"><span id="yamlFile"></span><span class="yaml-actions"><button id="yamlCloseBtn">Close</button><button id="yamlSaveBtn" class="primary">Save file</button></span></div>
         <textarea id="yamlText" spellcheck="false"></textarea>
       </div>
     </section>
@@ -136,6 +141,8 @@
   <input id="paletteInput" type="text" placeholder="Type a command…">
   <div id="paletteList"></div>
 </div>
+
+<div id="ctxMenu" hidden></div>
 
 <script src="app.js"></script>
 </body>

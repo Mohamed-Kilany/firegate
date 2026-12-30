@@ -31,6 +31,14 @@ firegate run --env local
 firegate ui
 ```
 
+Or just double-click `firegate.exe` (equivalently, run bare `firegate`):
+it opens the UI in your browser on the latest known workspace — the one
+you last opened with `ui`/`run`/`validate`, remembered in
+`~/.firegate/state.json`. If there is none, it uses the current folder
+when that is inside a workspace, and otherwise creates a starter
+workspace in `~/.firegate/workspace`. Use **Open** in the UI's tree pane
+to switch to another workspace folder; FireGate remembers that too.
+
 A suite is plain YAML:
 
 ```yaml
@@ -80,7 +88,8 @@ firegate run [path] [--env NAME] [--tags a,b] [--var k=v] [--seed N]
                     [--report-dir DIR] [--fail-fast]
 firegate validate [path]
 firegate init [dir] [--name NAME]
-firegate ui [--port N] [--no-open]
+firegate              open the UI on the latest known workspace
+firegate ui [path] [--port N] [--no-open]
 firegate mcp [--start] [--workspace DIR]
 firegate import postman|openapi|curl <file> [--out DIR]
 firegate version
@@ -115,7 +124,7 @@ in `~/.firegate/session.json`. See [docs/agent-api.md](docs/agent-api.md).
 
 ## Machine home
 
-Per-machine state (settings, run history, reports, logs, session token)
+Per-machine state (settings, latest known workspace, run history, reports, logs, session token)
 lives in `<USERPROFILE>\.firegate` on Windows, `~/.firegate` elsewhere.
 Suite definitions never live there — they stay in your project.
 

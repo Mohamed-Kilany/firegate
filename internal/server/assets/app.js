@@ -23,6 +23,8 @@ const state = {
   sel: null, // {file, phase, phaseIndex, scenarioIndex(flat), stepIndex}
   openTabs: [], env: '', tab: 'params', rtab: 'body',
   lastRun: null, lastStep: null, settings: {},
+  collapsed: new Set(JSON.parse(localStorage.getItem('fg-collapsed') || '[]')),
+  focusedKey: null, context: null, statusMap: new Map(),
 };
 
 function log(msg) {
@@ -34,6 +36,8 @@ function log(msg) {
 async function loadWorkspace() {
   state.ws = await api('/api/workspace');
   $('#wsName').textContent = state.ws.name || 'Workspace';
+  $('#wsPath').textContent = state.ws.dir || '';
+  $('#wsPath').title = state.ws.dir || '';
   const envSel = $('#envSelect');
   envSel.innerHTML = (state.ws.environments || []).map(e => `<option>${esc(e)}</option>`).join('');
   if (state.settings.defaultEnv && state.ws.environments.includes(state.settings.defaultEnv)) {
@@ -51,60 +55,328 @@ function renderIssues() {
     `<div>${i.warning ? '⚠' : '✗'} ${esc(i.file)}${i.line ? ':' + i.line : ''} ${esc(i.message)}</div>`).join('');
 }
 
-function stepStatus(suiteName, scenarioName, stepName) {
-  if (!state.lastRun) return '';
-  for (const s of state.lastRun.suites || []) {
-    if (s.name !== suiteName) continue;
-    for (const sc of s.scenarios || []) {
-      if (sc.name !== scenarioName) continue;
+// ---- tree ----
+const suiteKey = file => `suite:${file}`;
+const scenKey = (file, phase, i) => `scen:${file}|${phase}|${i}`;
+const stepKey = (file, phase, i, j) => `step:${file}|${phase}|${i}|${j}`;
+
+function persistCollapsed() {
+  try { localStorage.setItem('fg-collapsed', JSON.stringify([...state.collapsed])); } catch {}
+}
+function toggleCollapsed(key) {
+  if (state.collapsed.has(key)) state.collapsed.delete(key);
+  else state.collapsed.add(key);
+  persistCollapsed();
+  renderTree();
+}
+function expandAncestors(file, phase, phaseIndex) {
+  state.collapsed.delete(suiteKey(file));
+  state.collapsed.delete(scenKey(file, phase, phaseIndex));
+  persistCollapsed();
+}
+
+function highlight(text, q) {
+  if (!q) return esc(text);
+  const lower = String(text).toLowerCase();
+  let out = '', i = 0;
+  for (;;) {
+    const at = lower.indexOf(q, i);
+    if (at < 0) return out + esc(String(text).slice(i));
+    out += esc(String(text).slice(i, at)) + '<mark>' + esc(String(text).slice(at, at + q.length)) + '</mark>';
+    i = at + q.length;
+  }
+}
+
+// Status lookup built once per run: "suite|scenario|step|occurrence".
+function buildStatusMap(result) {
+  const map = new Map();
+  for (const suite of result?.suites || []) {
+    for (const sc of suite.scenarios || []) {
+      const seen = {};
       for (const st of sc.steps || []) {
-        if (st.name === stepName) return st.skipped ? 'skip' : (st.passed ? 'pass' : 'fail');
+        const occ = seen[st.name] = (seen[st.name] ?? -1) + 1;
+        map.set(`${suite.name}|${sc.name}|${st.name}|${occ}`,
+          st.skipped ? 'skip' : (st.passed ? 'pass' : 'fail'));
       }
     }
   }
-  return '';
+  return map;
+}
+function aggregateStatus(statuses) {
+  const present = statuses.filter(Boolean);
+  if (!present.length) return '';
+  if (present.includes('fail')) return 'fail';
+  if (present.every(s => s === 'skip')) return 'skip';
+  return 'pass';
 }
 
+let visibleRows = []; // [{key, kind, file, phase, phaseIndex, stepIndex, parentKey}] in render order
+
 function renderTree() {
-  const q = $('#treeSearch').value.toLowerCase();
   const tree = $('#tree');
+  const scrollTop = tree.scrollTop;
+  const q = $('#treeSearch').value.trim().toLowerCase();
+  visibleRows = [];
   tree.innerHTML = '';
-  for (const suite of state.ws.suites || []) {
-    const suiteEl = document.createElement('div');
-    suiteEl.className = 'suite';
-    const nameEl = document.createElement('div');
-    nameEl.className = 'suite-name';
-    nameEl.innerHTML = `<span>▸</span><span>${esc(suite.name)}</span>`;
-    nameEl.title = suite.file;
-    nameEl.onclick = () => selectSuite(suite.file);
-    suiteEl.appendChild(nameEl);
-    let visible = !q || suite.name.toLowerCase().includes(q);
+  let anyVisible = false;
+
+  for (const suite of state.ws?.suites || []) {
+    const suiteMatch = !q || suite.name.toLowerCase().includes(q);
+    // Pre-compute scenario/step visibility + statuses.
     const phaseCount = {};
-    suite.scenarios.forEach((sc, flatIdx) => {
+    const scenInfos = suite.scenarios.map(sc => {
       const phaseIndex = phaseCount[sc.phase] = (phaseCount[sc.phase] ?? -1) + 1;
-      const scVisible = !q || sc.name.toLowerCase().includes(q) || suite.name.toLowerCase().includes(q);
-      const scEl = document.createElement('div');
-      scEl.className = 'scenario';
-      scEl.innerHTML = `<div class="scenario-name"><span>${esc(sc.name)}</span>${sc.phase !== 'scenario' ? `<span class="phase">${esc(sc.phase)}</span>` : ''}</div>`;
-      let anyStep = false;
-      sc.steps.forEach((st, stepIndex) => {
-        if (q && !scVisible && !st.name.toLowerCase().includes(q)) return;
-        anyStep = true;
-        const stEl = document.createElement('div');
-        stEl.className = 'step';
-        const status = stepStatus(suite.name, sc.name, st.name);
-        stEl.innerHTML = `<span class="method ${esc(st.method)}">${esc(st.method)}</span><span>${esc(st.name)}</span>` +
-          (status ? `<span class="lozenge ${status}">${status.toUpperCase()}</span>` : '');
-        if (state.sel && state.sel.file === suite.file && state.sel.phase === sc.phase &&
-            state.sel.phaseIndex === phaseIndex && state.sel.stepIndex === stepIndex) {
-          stEl.classList.add('selected');
-        }
-        stEl.onclick = () => selectStep(suite.file, sc.phase, phaseIndex, stepIndex, sc.name, st.name);
-        scEl.appendChild(stEl);
+      const scenMatch = suiteMatch || sc.name.toLowerCase().includes(q);
+      const seen = {};
+      const steps = sc.steps.map((st, stepIndex) => {
+        const occ = seen[st.name] = (seen[st.name] ?? -1) + 1;
+        const status = state.statusMap.get(`${suite.name}|${sc.name}|${st.name}|${occ}`) || '';
+        const visible = !q || scenMatch || st.name.toLowerCase().includes(q) ||
+          st.method.toLowerCase() === q;
+        return { st, stepIndex, status, visible };
       });
-      if (scVisible || anyStep) { suiteEl.appendChild(scEl); visible = true; }
+      return { sc, phaseIndex, steps, visible: !q || scenMatch || steps.some(s => s.visible) };
     });
-    if (visible) tree.appendChild(suiteEl);
+    if (q && !suiteMatch && !scenInfos.some(s => s.visible)) continue;
+    anyVisible = true;
+
+    const suiteStatuses = scenInfos.flatMap(s => s.steps.map(x => x.status));
+    const suiteStatus = aggregateStatus(suiteStatuses);
+    const totalSteps = scenInfos.reduce((n, s) => n + s.steps.length, 0);
+    const passedSteps = suiteStatuses.filter(s => s === 'pass').length;
+    const suiteCollapsed = !q && state.collapsed.has(suiteKey(suite.file));
+
+    const suiteEl = document.createElement('div');
+    suiteEl.className = 'tree-node';
+    const sRow = treeRow({
+      kind: 'suite', key: suiteKey(suite.file), file: suite.file,
+      label: suite.name, q, collapsed: suiteCollapsed, hasChildren: scenInfos.length > 0,
+      status: suiteStatus,
+      count: suiteStatus ? `${passedSteps}/${totalSteps}` : `${totalSteps}`,
+      title: suite.file,
+      onToggle: () => toggleCollapsed(suiteKey(suite.file)),
+      onClick: () => { state.context = { file: suite.file }; state.focusedKey = suiteKey(suite.file); toggleCollapsed(suiteKey(suite.file)); },
+      onDblClick: () => selectSuite(suite.file),
+      menu: () => [
+        { label: '▶ Run suite', run: () => runGate({ suite: suite.file }, `suite ${suite.name}`) },
+        { label: 'Open first step', run: () => selectSuite(suite.file) },
+        { label: suiteCollapsed ? 'Expand' : 'Collapse', run: () => toggleCollapsed(suiteKey(suite.file)) },
+        { label: 'View YAML', run: async () => { await selectSuite(suite.file); if ($('#yamlPane').hidden) toggleYAML(); } },
+        { sep: true },
+        { label: '＋ Add scenario', run: () => addScenario(suite.file) },
+        { label: '＋ New suite…', run: newSuite },
+      ],
+      runAction: () => runGate({ suite: suite.file }, `suite ${suite.name}`),
+    });
+    suiteEl.appendChild(sRow);
+    visibleRows.push({ key: suiteKey(suite.file), kind: 'suite', file: suite.file, parentKey: null });
+
+    if (!suiteCollapsed) {
+      const kids = document.createElement('div');
+      kids.className = 'tree-children';
+      for (const info of scenInfos) {
+        if (!info.visible) continue;
+        const { sc, phaseIndex } = info;
+        const key = scenKey(suite.file, sc.phase, phaseIndex);
+        const scenCollapsed = !q && state.collapsed.has(key);
+        const scenStatus = aggregateStatus(info.steps.map(s => s.status));
+        const scenPassed = info.steps.filter(s => s.status === 'pass').length;
+        const scEl = document.createElement('div');
+        scEl.className = 'tree-node';
+        scEl.appendChild(treeRow({
+          kind: 'scenario', key, file: suite.file, label: sc.name, q,
+          collapsed: scenCollapsed, hasChildren: info.steps.length > 0,
+          status: scenStatus,
+          badge: sc.phase !== 'scenario' ? sc.phase : '',
+          count: scenStatus ? `${scenPassed}/${info.steps.length}` : '',
+          onToggle: () => toggleCollapsed(key),
+          onClick: () => {
+            state.context = { file: suite.file, phase: sc.phase, phaseIndex, scenarioName: sc.name };
+            state.focusedKey = key;
+            toggleCollapsed(key);
+          },
+          onDblClick: () => { if (sc.steps[0]) selectStep(suite.file, sc.phase, phaseIndex, 0, sc.name, sc.steps[0].name); },
+          menu: () => [
+            { label: '▶ Run scenario', run: () => runGate({ suite: suite.file, scenario: sc.name }, `scenario ${sc.name}`) },
+            { label: scenCollapsed ? 'Expand' : 'Collapse', run: () => toggleCollapsed(key) },
+            { sep: true },
+            { label: '＋ Add step', run: () => addStep(suite.file, sc.phase, phaseIndex) },
+          ],
+          runAction: () => runGate({ suite: suite.file, scenario: sc.name }, `scenario ${sc.name}`),
+        }));
+        visibleRows.push({ key, kind: 'scenario', file: suite.file, phase: sc.phase, phaseIndex, parentKey: suiteKey(suite.file) });
+
+        if (!scenCollapsed) {
+          const stepKids = document.createElement('div');
+          stepKids.className = 'tree-children';
+          for (const { st, stepIndex, status, visible } of info.steps) {
+            if (!visible) continue;
+            const sKey = stepKey(suite.file, sc.phase, phaseIndex, stepIndex);
+            const selected = state.sel && state.sel.file === suite.file && state.sel.phase === sc.phase &&
+              state.sel.phaseIndex === phaseIndex && state.sel.stepIndex === stepIndex;
+            stepKids.appendChild(treeRow({
+              kind: 'step', key: sKey, file: suite.file, label: st.name, q,
+              method: st.method, status, selected,
+              badge: st.cleanup ? 'cleanup' : (st.skip ? 'skip' : ''),
+              title: `${st.method} ${st.url || ''}`,
+              onClick: () => selectStep(suite.file, sc.phase, phaseIndex, stepIndex, sc.name, st.name),
+              menu: () => [
+                { label: '▶ Run step', run: async () => { await selectStep(suite.file, sc.phase, phaseIndex, stepIndex, sc.name, st.name); runGate({ suite: suite.file, scenario: sc.name, step: st.name }, `step ${st.name}`); } },
+                { label: 'Open', run: () => selectStep(suite.file, sc.phase, phaseIndex, stepIndex, sc.name, st.name) },
+                { label: 'View YAML', run: async () => { await selectStep(suite.file, sc.phase, phaseIndex, stepIndex, sc.name, st.name); if ($('#yamlPane').hidden) toggleYAML(); } },
+                { sep: true },
+                { label: 'Duplicate step', run: () => duplicateStep(suite.file, sc.phase, phaseIndex, stepIndex) },
+                { label: 'Delete step', danger: true, run: () => deleteStep(suite.file, sc.phase, phaseIndex, stepIndex) },
+              ],
+              runAction: async () => { await selectStep(suite.file, sc.phase, phaseIndex, stepIndex, sc.name, st.name); runGate({ suite: suite.file, scenario: sc.name, step: st.name }, `step ${st.name}`); },
+            }));
+            visibleRows.push({ key: sKey, kind: 'step', file: suite.file, phase: sc.phase, phaseIndex, stepIndex, scenarioName: sc.name, stepName: st.name, parentKey: key });
+          }
+          scEl.appendChild(stepKids);
+        }
+        kids.appendChild(scEl);
+      }
+      suiteEl.appendChild(kids);
+    }
+    tree.appendChild(suiteEl);
+  }
+
+  if (!anyVisible) {
+    tree.innerHTML = `<div class="tree-empty">${q
+      ? `No suites, scenarios or steps match “${esc(q)}”.`
+      : 'No suites yet. Create one with ＋ or import a collection.'}</div>`;
+  }
+  tree.scrollTop = scrollTop;
+}
+
+function treeRow(o) {
+  const row = document.createElement('div');
+  row.className = `tree-row ${o.kind}` + (o.selected ? ' selected' : '') +
+    (state.focusedKey === o.key ? ' focused' : '');
+  row.dataset.key = o.key;
+  row.setAttribute('role', 'treeitem');
+  if (o.title) row.title = o.title;
+  let html = '';
+  if (o.kind === 'step') {
+    html += `<span class="twisty leaf">▶</span>`;
+    html += `<span class="method ${esc(o.method)}">${esc(o.method)}</span>`;
+  } else {
+    html += `<span class="twisty${o.collapsed ? '' : ' open'}${o.hasChildren ? '' : ' leaf'}">▶</span>`;
+    if (o.status) html += `<span class="status-dot ${o.status}" title="${o.status}"></span>`;
+  }
+  html += `<span class="label">${highlight(o.label, o.q)}</span>`;
+  if (o.badge) html += `<span class="badge ${esc(o.badge)}">${esc(o.badge)}</span>`;
+  if (o.kind === 'step' && o.status) html += `<span class="lozenge ${o.status}">${o.status.toUpperCase()}</span>`;
+  if (o.count) html += `<span class="count">${esc(o.count)}</span>`;
+  html += `<span class="row-actions"><button data-act="run" title="Run">▶</button><button data-act="menu" title="More actions">⋯</button></span>`;
+  row.innerHTML = html;
+
+  const twisty = row.querySelector('.twisty');
+  if (o.onToggle) twisty.onclick = e => { e.stopPropagation(); o.onToggle(); };
+  row.onclick = e => {
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'run') { e.stopPropagation(); o.runAction?.(); return; }
+    if (act === 'menu') { e.stopPropagation(); openCtxMenu(e.clientX, e.clientY, o.menu()); return; }
+    state.focusedKey = o.key;
+    o.onClick?.();
+  };
+  if (o.onDblClick) row.ondblclick = e => { e.preventDefault(); o.onDblClick(); };
+  row.oncontextmenu = e => { e.preventDefault(); state.focusedKey = o.key; openCtxMenu(e.clientX, e.clientY, o.menu()); };
+  return row;
+}
+
+function openCtxMenu(x, y, items) {
+  const menu = $('#ctxMenu');
+  menu.innerHTML = '';
+  for (const item of items) {
+    if (item.sep) { const d = document.createElement('div'); d.className = 'ctx-sep'; menu.appendChild(d); continue; }
+    const b = document.createElement('button');
+    b.className = 'ctx-item' + (item.danger ? ' danger' : '');
+    b.textContent = item.label;
+    b.onclick = () => { menu.hidden = true; item.run(); };
+    menu.appendChild(b);
+  }
+  menu.hidden = false;
+  const r = menu.getBoundingClientRect();
+  menu.style.left = Math.min(x, innerWidth - r.width - 8) + 'px';
+  menu.style.top = Math.min(y, innerHeight - r.height - 8) + 'px';
+}
+function closeCtxMenu() { $('#ctxMenu').hidden = true; }
+
+async function addScenario(file) {
+  await api('/api/edit', { method: 'POST', body: JSON.stringify({
+    file, path: ['scenarios'],
+    append: { name: 'New scenario', steps: [{ name: 'GET health',
+      request: { method: 'GET', url: '{{baseUrl}}/health' }, expect: { status: 200 } }] } }) });
+  state.collapsed.delete(suiteKey(file)); persistCollapsed();
+  await refreshSuiteModel(file);
+  log('Scenario added');
+}
+async function addStep(file, phase, phaseIndex) {
+  await api('/api/edit', { method: 'POST', body: JSON.stringify({
+    file, path: [phaseKey(phase), phaseIndex, 'steps'],
+    append: { name: 'New step', request: { method: 'GET', url: '{{baseUrl}}/' }, expect: { status: 200 } } }) });
+  expandAncestors(file, phase, phaseIndex);
+  await refreshSuiteModel(file);
+  log('Step added');
+}
+async function duplicateStep(file, phase, phaseIndex, stepIndex) {
+  const data = await ensureSuite(file);
+  const step = data.suite[phaseKey(phase)][phaseIndex].steps[stepIndex];
+  await api('/api/edit', { method: 'POST', body: JSON.stringify({
+    file, path: [phaseKey(phase), phaseIndex, 'steps'],
+    append: JSON.parse(JSON.stringify(step)) }) });
+  await refreshSuiteModel(file);
+  log('Step duplicated');
+}
+async function deleteStep(file, phase, phaseIndex, stepIndex) {
+  await api('/api/edit', { method: 'POST', body: JSON.stringify({
+    file, path: [phaseKey(phase), phaseIndex, 'steps', stepIndex], delete: true }) });
+  state.openTabs = state.openTabs.filter(t => t.id !== `${file}|${phase}|${phaseIndex}|${stepIndex}`);
+  await refreshSuiteModel(file);
+  if (state.sel && state.sel.file === file) { state.sel.stepIndex = 0; renderTabs(); renderEditor(); }
+  log('Step deleted');
+}
+
+function treeKeydown(e) {
+  if (!visibleRows.length) return;
+  const idx = visibleRows.findIndex(r => r.key === state.focusedKey);
+  const focusRow = i => {
+    const row = visibleRows[Math.max(0, Math.min(i, visibleRows.length - 1))];
+    if (!row) return;
+    state.focusedKey = row.key;
+    renderTree();
+    document.querySelector(`.tree-row[data-key="${CSS.escape(row.key)}"]`)
+      ?.scrollIntoView({ block: 'nearest' });
+  };
+  switch (e.key) {
+    case 'ArrowDown': e.preventDefault(); focusRow(idx < 0 ? 0 : idx + 1); break;
+    case 'ArrowUp': e.preventDefault(); focusRow(idx < 0 ? 0 : idx - 1); break;
+    case 'Home': e.preventDefault(); focusRow(0); break;
+    case 'End': e.preventDefault(); focusRow(visibleRows.length - 1); break;
+    case 'ArrowRight': {
+      e.preventDefault();
+      const row = visibleRows[idx];
+      if (row && row.kind !== 'step' && state.collapsed.has(row.key)) toggleCollapsed(row.key);
+      else if (row) focusRow(idx + 1);
+      break;
+    }
+    case 'ArrowLeft': {
+      e.preventDefault();
+      const row = visibleRows[idx];
+      if (row && row.kind !== 'step' && !state.collapsed.has(row.key)) toggleCollapsed(row.key);
+      else if (row?.parentKey) focusRow(visibleRows.findIndex(r => r.key === row.parentKey));
+      break;
+    }
+    case 'Enter':
+    case ' ': {
+      e.preventDefault();
+      const row = visibleRows[idx];
+      if (!row) break;
+      if (row.kind === 'step') selectStep(row.file, row.phase, row.phaseIndex, row.stepIndex, row.scenarioName, row.stepName);
+      else toggleCollapsed(row.key);
+      break;
+    }
   }
 }
 
@@ -116,6 +388,8 @@ async function ensureSuite(file) {
 }
 
 async function selectSuite(file) {
+  state.collapsed.delete(suiteKey(file)); persistCollapsed();
+  state.context = { file };
   const data = await ensureSuite(file);
   const suite = data.suite;
   const phases = [['setup', suite.setup], ['scenarios', suite.scenarios], ['teardown', suite.teardown]];
@@ -140,11 +414,15 @@ function currentStep() {
 }
 
 async function selectStep(file, phase, phaseIndex, stepIndex, scenarioName, stepName) {
-  await ensureSuite(file);
+  const data = await ensureSuite(file);
   state.sel = { file, phase, phaseIndex, stepIndex };
+  state.context = { file, phase, phaseIndex, scenarioName };
+  state.focusedKey = stepKey(file, phase, phaseIndex, stepIndex);
+  expandAncestors(file, phase, phaseIndex);
   const tabId = `${file}|${phase}|${phaseIndex}|${stepIndex}`;
   if (!state.openTabs.find(t => t.id === tabId)) {
-    state.openTabs.push({ id: tabId, file, phase, phaseIndex, stepIndex, label: stepName });
+    const method = data.suite[phaseKey(phase)]?.[phaseIndex]?.steps?.[stepIndex]?.request?.method || '';
+    state.openTabs.push({ id: tabId, file, phase, phaseIndex, stepIndex, label: stepName, method });
   }
   renderTabs();
   renderTree();
@@ -157,11 +435,16 @@ function renderTabs() {
   for (const t of state.openTabs) {
     const el = document.createElement('div');
     el.className = 'open-tab' + (state.sel && t.id === `${state.sel.file}|${state.sel.phase}|${state.sel.phaseIndex}|${state.sel.stepIndex}` ? ' active' : '');
-    el.innerHTML = `${esc(t.label)}<span class="x">✕</span>`;
+    el.innerHTML = `${t.method ? `<span class="method ${esc(t.method)}">${esc(t.method)}</span>` : ''}<span>${esc(t.label)}</span><span class="x" title="Close tab">✕</span>`;
+    el.title = t.file;
     el.onclick = e => {
       if (e.target.classList.contains('x')) {
+        const wasActive = state.sel && t.id === `${state.sel.file}|${state.sel.phase}|${state.sel.phaseIndex}|${state.sel.stepIndex}`;
+        const idx = state.openTabs.findIndex(x => x.id === t.id);
         state.openTabs = state.openTabs.filter(x => x.id !== t.id);
-        renderTabs();
+        const next = state.openTabs[Math.min(idx, state.openTabs.length - 1)];
+        if (wasActive && next) selectStep(next.file, next.phase, next.phaseIndex, next.stepIndex, '', next.label);
+        else renderTabs();
       } else {
         selectStep(t.file, t.phase, t.phaseIndex, t.stepIndex, '', t.label);
       }
@@ -203,6 +486,17 @@ function kvRows(map, onChange, keyPh = 'key', valPh = 'value') {
   const entries = Object.entries(map || {});
   const render = () => {
     wrap.innerHTML = '';
+    if (!entries.length) {
+      const hint = document.createElement('p');
+      hint.className = 'hint';
+      hint.textContent = 'None set.';
+      wrap.appendChild(hint);
+    } else {
+      const head = document.createElement('div');
+      head.className = 'kv-head';
+      head.innerHTML = `<span>${esc(keyPh)}</span><span>${esc(valPh)}</span><span></span>`;
+      wrap.appendChild(head);
+    }
     entries.forEach(([k, v], i) => {
       const row = document.createElement('div');
       row.className = 'kv-row';
@@ -495,6 +789,7 @@ async function runGate(opts, label) {
       body: JSON.stringify({ env: state.env, parallel: 4, ...opts }),
     });
     state.lastRun = result;
+    state.statusMap = buildStatusMap(result);
     const s = result.summary;
     $('#runSummary').textContent =
       `${result.passed ? '✓ PASSED' : '✗ FAILED'} ${s.passed} passed, ${s.failed} failed, ${s.skipped} skipped`;
@@ -579,6 +874,19 @@ function openModal(title, html) {
 }
 function closeModal() { $('#modal').hidden = true; }
 
+function collapseAll() {
+  for (const suite of state.ws?.suites || []) {
+    state.collapsed.add(suiteKey(suite.file));
+    const phaseCount = {};
+    for (const sc of suite.scenarios) {
+      const i = phaseCount[sc.phase] = (phaseCount[sc.phase] ?? -1) + 1;
+      state.collapsed.add(scenKey(suite.file, sc.phase, i));
+    }
+  }
+  persistCollapsed();
+  renderTree();
+}
+
 const commands = [
   { name: 'Run gate (all suites)', run: () => runGate({}, 'gate') },
   { name: 'Run selected suite', run: () => state.sel && runGate({ suite: state.sel.file }, 'suite') },
@@ -588,6 +896,9 @@ const commands = [
   { name: 'Toggle console', run: () => { $('#consolePane').hidden = !$('#consolePane').hidden; } },
   { name: 'Toggle theme', run: toggleTheme },
   { name: 'View YAML', run: toggleYAML },
+  { name: 'Open workspace…', run: openWorkspace },
+  { name: 'Expand all', run: () => { state.collapsed.clear(); persistCollapsed(); renderTree(); } },
+  { name: 'Collapse all', run: collapseAll },
   { name: 'New suite', run: newSuite },
   { name: 'Import…', run: openImport },
   { name: 'Run history', run: () => showView('history') },
@@ -608,11 +919,38 @@ async function toggleYAML() {
   const show = pane.hidden;
   pane.hidden = !show;
   $('#tabBody').hidden = show;
+  $('#editorTabs').hidden = show;
+  $('#yamlBtn').classList.toggle('primary', show);
   if (show && state.sel) {
     const data = await api('/api/suites/' + state.sel.file);
     $('#yamlFile').textContent = state.sel.file;
     $('#yamlText').value = data.content;
   }
+}
+
+async function openWorkspace() {
+  openModal('Open workspace', `
+    <p class="hint">Folder containing firegate.yaml. FireGate remembers it and
+    reopens it next time you launch the app.</p>
+    <label class="row">Path <input id="owPath" style="flex:1" spellcheck="false"
+      value="${esc(state.ws?.dir || '')}" placeholder="C:\\path\\to\\workspace"></label>
+    <div class="row"><button id="owGo" class="primary">Open workspace</button></div>
+    <pre id="owResult"></pre>`);
+  $('#owGo').onclick = async () => {
+    try {
+      await api('/api/workspace/open', { method: 'POST',
+        body: JSON.stringify({ path: $('#owPath').value.trim() }) });
+      closeModal();
+      state.suiteData = {}; state.sel = null; state.openTabs = [];
+      state.lastRun = null; state.statusMap = new Map(); state.focusedKey = null;
+      $('#runSummary').textContent = '';
+      await loadWorkspace();
+      const first = state.ws.suites && state.ws.suites[0];
+      if (first) selectSuite(first.file);
+      log('Opened workspace ' + state.ws.dir);
+    } catch (e) { $('#owResult').textContent = 'Could not open: ' + e.message; }
+  };
+  $('#owPath').focus(); $('#owPath').select();
 }
 
 async function newSuite() {
@@ -682,12 +1020,26 @@ async function init() {
   $$('.rail-btn[data-view]').forEach(b => b.onclick = () => showView(b.dataset.view));
   $('#themeBtn').onclick = toggleTheme;
   $('#treeSearch').oninput = renderTree;
+  $('#treeSearch').onkeydown = e => {
+    if (e.key === 'Escape') { e.target.value = ''; renderTree(); }
+    if (e.key === 'ArrowDown') { e.preventDefault(); $('#tree').focus(); treeKeydown(e); }
+  };
+  $('#tree').onkeydown = treeKeydown;
+  $('#expandAllBtn').onclick = () => { state.collapsed.clear(); persistCollapsed(); renderTree(); };
+  $('#collapseAllBtn').onclick = collapseAll;
+  $('#openWsBtn').onclick = openWorkspace;
+  $('#yamlCloseBtn').onclick = toggleYAML;
+  document.addEventListener('click', e => { if (!e.target.closest('#ctxMenu')) closeCtxMenu(); });
+  document.addEventListener('contextmenu', e => { if (!e.target.closest('#tree')) closeCtxMenu(); });
   $('#refreshBtn').onclick = () => { state.suiteData = {}; loadWorkspace(); };
   $('#newSuiteBtn').onclick = newSuite;
   $('#importBtn').onclick = openImport;
   $('#envSelect').onchange = e => { state.env = e.target.value; log('Environment: ' + state.env); };
   $('#runAllBtn').onclick = () => runGate({}, 'gate');
-  $('#runSuiteBtn').onclick = () => state.sel && runGate({ suite: state.sel.file }, 'suite');
+  $('#runSuiteBtn').onclick = () => {
+    const file = state.sel?.file || state.context?.file;
+    if (file) runGate({ suite: file }, 'suite');
+  };
   $('#runScenarioBtn').onclick = () => { const c = currentStep(); if (c) runGate({ suite: state.sel.file, scenario: c.scenario.name }, 'scenario'); };
   const runStep = () => { const c = currentStep(); if (c) runGate({ suite: state.sel.file, scenario: c.scenario.name, step: c.step.name }, 'step'); };
   $('#runStepBtn').onclick = runStep;

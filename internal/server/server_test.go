@@ -156,3 +156,35 @@ func TestPathEscapeRejected(t *testing.T) {
 		t.Fatal("path escape should be rejected")
 	}
 }
+
+func TestOpenWorkspaceSwitchesAndRemembers(t *testing.T) {
+	ts, token, _ := testServer(t)
+	other := filepath.Join(t.TempDir(), "other")
+	if err := format.Init(other, "Other"); err != nil {
+		t.Fatal(err)
+	}
+	status, out := call(t, ts, token, "POST", "/api/workspace/open", map[string]any{"path": other})
+	if status != 200 || out["dir"] != other {
+		t.Fatalf("open: %d %v", status, out)
+	}
+	status, out = call(t, ts, token, "GET", "/api/workspace", nil)
+	if status != 200 || out["dir"] != other {
+		t.Fatalf("workspace after open: %d %v", status, out)
+	}
+	status, _ = call(t, ts, token, "POST", "/api/workspace/open", map[string]any{"path": t.TempDir()})
+	if status != 400 {
+		t.Fatalf("non-workspace should 400, got %d", status)
+	}
+}
+
+func TestAssetsHideHiddenElements(t *testing.T) {
+	// Regression: display:flex on #yamlPane/#consolePane used to override
+	// the hidden attribute, leaving an empty YAML void on screen.
+	css, err := assets.ReadFile("assets/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(css), "[hidden]{display:none!important}") {
+		t.Fatal("app.css must force [hidden] to display:none")
+	}
+}

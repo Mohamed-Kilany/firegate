@@ -34,6 +34,7 @@ type Server struct {
 	Root    string
 	Token   string
 	Version string
+	rootMu  sync.RWMutex
 	mu      sync.Mutex
 	runs    map[string]*engine.RunResult
 	running map[string]bool
@@ -42,6 +43,18 @@ type Server struct {
 func New(root, version string) *Server {
 	return &Server{Root: root, Token: home.NewToken(), Version: version,
 		runs: map[string]*engine.RunResult{}, running: map[string]bool{}}
+}
+
+func (s *Server) root() string {
+	s.rootMu.RLock()
+	defer s.rootMu.RUnlock()
+	return s.Root
+}
+
+func (s *Server) setRoot(root string) {
+	s.rootMu.Lock()
+	s.Root = root
+	s.rootMu.Unlock()
 }
 
 // Start listens on 127.0.0.1:port (0 = random) and serves until ctx ends via listener close.
@@ -53,7 +66,7 @@ func (s *Server) Start(port int) (url string, ln net.Listener, err error) {
 	url = fmt.Sprintf("http://%s/?token=%s", ln.Addr().String(), s.Token)
 	_ = home.WriteSession(home.Session{
 		URL: "http://" + ln.Addr().String(), Token: s.Token,
-		Workspace: s.Root, PID: os.Getpid(), StartedAt: time.Now(),
+		Workspace: s.root(), PID: os.Getpid(), StartedAt: time.Now(),
 	})
 	go func() { _ = http.Serve(ln, s.Handler()) }()
 	return url, ln, nil
@@ -94,11 +107,11 @@ func writeErr(w http.ResponseWriter, status int, code, msg string) {
 }
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, map[string]any{"status": "ok", "tool": "firegate", "version": s.Version, "workspace": s.Root})
+	writeJSON(w, 200, map[string]any{"status": "ok", "tool": "firegate", "version": s.Version, "workspace": s.root()})
 }
 
 func (s *Server) load() (*model.Workspace, []format.Issue) {
-	return format.Load(s.Root)
+	return format.Load(s.root())
 }
 
 func (s *Server) api(w http.ResponseWriter, r *http.Request) {
@@ -106,6 +119,8 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case path == "/workspace" && r.Method == "GET":
 		s.getWorkspace(w, r)
+	case path == "/workspace/open" && r.Method == "POST":
+		s.openWorkspace(w, r)
 	case path == "/suites" && r.Method == "GET":
 		s.listSuites(w, r)
 	case path == "/suites" && r.Method == "POST":
@@ -165,6 +180,30 @@ func envNames(ws *model.Workspace) []string {
 	}
 	sort.Strings(names)
 	return names
+}
+
+// openWorkspace switches the served workspace (UI "Open folder…") and
+// remembers it as the latest known workspace for the next launch.
+func (s *Server) openWorkspace(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Path string `json:"path"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Path) == "" {
+		writeErr(w, 400, "bad_request", "path is required")
+		return
+	}
+	root, err := format.FindWorkspaceRoot(strings.TrimSpace(body.Path))
+	if err != nil {
+		writeErr(w, 400, "not_a_workspace", err.Error())
+		return
+	}
+	s.setRoot(root)
+	_ = home.RememberWorkspace(root)
+	if sess, err := home.ReadSession(); err == nil {
+		sess.Workspace = root
+		_ = home.WriteSession(*sess)
+	}
+	s.getWorkspace(w, r)
 }
 
 func suiteSummaries(ws *model.Workspace) []map[string]any {
@@ -228,8 +267,8 @@ func page[T any](all []T, limit, offset int) []T {
 // safePath resolves a workspace-relative path, rejecting escapes.
 func (s *Server) safePath(rel string) (string, error) {
 	clean := filepath.Clean("/" + rel)
-	full := filepath.Join(s.Root, clean)
-	if !strings.HasPrefix(full, filepath.Clean(s.Root)+string(os.PathSeparator)) && full != filepath.Clean(s.Root) {
+	full := filepath.Join(s.root(), clean)
+	if !strings.HasPrefix(full, filepath.Clean(s.root())+string(os.PathSeparator)) && full != filepath.Clean(s.root()) {
 		return "", fmt.Errorf("path escapes workspace: %s", rel)
 	}
 	return full, nil
@@ -288,7 +327,7 @@ func (s *Server) getSuite(w http.ResponseWriter, r *http.Request, file string) {
 		writeErr(w, 404, "not_found", "suite not found: "+file)
 		return
 	}
-	suite, issues := format.LoadSuiteFile(s.Root, file)
+	suite, issues := format.LoadSuiteFile(s.root(), file)
 	writeJSON(w, 200, map[string]any{"file": file, "content": string(data), "suite": suite, "issues": issues})
 }
 
@@ -304,7 +343,7 @@ func (s *Server) putSuite(w http.ResponseWriter, r *http.Request, file string) {
 		writeErr(w, 400, "bad_path", err.Error())
 		return
 	}
-	_, issues := format.LoadSuiteFile(s.Root, file)
+	_, issues := format.LoadSuiteFile(s.root(), file)
 	writeJSON(w, 200, map[string]any{"file": file, "issues": issues, "valid": !format.HasErrors(issues)})
 }
 
@@ -410,7 +449,7 @@ func (s *Server) editYAML(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "io", err.Error())
 		return
 	}
-	_, issues := format.LoadSuiteFile(s.Root, body.File)
+	_, issues := format.LoadSuiteFile(s.root(), body.File)
 	writeJSON(w, 200, map[string]any{"file": body.File, "content": string(out), "issues": issues})
 }
 
@@ -567,7 +606,7 @@ func (s *Server) putEnvironment(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "bad_request", "name and variables required")
 		return
 	}
-	full := filepath.Join(s.Root, "firegate.yaml")
+	full := filepath.Join(s.root(), "firegate.yaml")
 	data, err := os.ReadFile(full)
 	if err != nil {
 		writeErr(w, 500, "io", err.Error())
