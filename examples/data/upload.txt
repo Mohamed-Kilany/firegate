@@ -1,0 +1,3 @@
+FireGate example upload payload.
+Plain text on purpose: the example workspace must clone and run anywhere,
+so it carries no binary files.

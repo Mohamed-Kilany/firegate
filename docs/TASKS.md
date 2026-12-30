@@ -103,4 +103,5 @@ reads a deliberate failure, fixes the suite, and re-runs to green.
   Kilany's); clean-machine test done on Linux only so far.
 - Examples: 02-crud-flow gained a login setup and 10-upload-form a
   scenario variable so the whole workspace runs green standalone;
-  data/avatar.png added (was referenced but missing).
+  data/upload.txt added as a plain-text payload (was referenced but
+  missing; text so the public example workspace clones with no binary files).

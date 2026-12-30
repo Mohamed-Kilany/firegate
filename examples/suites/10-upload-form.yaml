@@ -10,7 +10,7 @@ scenarios:
           url: "{{baseUrl}}/users/{{userId}}/avatar"
           bodyMultipart:
             fields: { caption: profile }
-            files: { file: data/avatar.png }
+            files: { file: data/upload.txt }
         expect: { status: 200 }
   - name: Legacy form login
     steps:
