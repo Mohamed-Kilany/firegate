@@ -1,0 +1,120 @@
+# Release workflow for FireGate.
+#
+# Trigger: manual dispatch, or pushing a version tag, e.g. `v0.2.0`.
+# On manual dispatch the tag input may be left blank, in which case
+# the tag is derived from the version in cmd/firegate/main.go
+# (blank -> v<version>), the same convention as CDPInterceptor.
+#
+# Guard: if the resolved tag already exists, the run fails loudly
+# instead of quietly updating that release's assets. That silent
+# overwrite is exactly what hid CDPInterceptor's new UI under the
+# old v0.7.0 release on 2026-12-31.
+#
+# Builds Windows/macOS/Linux (amd64+arm64) via scripts/build-release.sh
+# and publishes the archives plus checksums to the GitHub Release.
+# Release notes come from docs/releases/<tag>.md when present.
+# Archives are unsigned; SHA256 checksums are published alongside.
+
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to create (blank = v<version> from cmd/firegate/main.go)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Resolve release tag
+        id: tag
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "${EVENT_NAME}" = "push" ]; then
+            tag="${REF_NAME}"
+          elif [ -n "${INPUT_TAG}" ]; then
+            tag="${INPUT_TAG}"
+          else
+            version="$(grep -oP 'var version = "\K[^"]+' cmd/firegate/main.go)"
+            if [ -z "${version}" ]; then
+              echo "::error::Could not read version from cmd/firegate/main.go"
+              exit 1
+            fi
+            tag="v${version}"
+          fi
+          echo "Release tag: ${tag}"
+          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
+          echo "version=${tag#v}" >> "${GITHUB_OUTPUT}"
+
+      - name: Refuse to overwrite an existing release
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if git rev-parse "refs/tags/${TAG}" >/dev/null 2>&1; then
+            echo "::error::Tag ${TAG} already exists. Bump the version in cmd/firegate/main.go first, so this release does not silently overwrite the old one."
+            exit 1
+          fi
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "::error::Release ${TAG} already exists. Bump the version in cmd/firegate/main.go first."
+            exit 1
+          fi
+
+      - name: Vet and test before releasing
+        run: |
+          go vet ./...
+          go test ./...
+
+      - name: Build release archives
+        shell: bash
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: ./scripts/build-release.sh "${VERSION}"
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          notes="docs/releases/${TAG}.md"
+          if [ -f "${notes}" ]; then
+            gh release create "${TAG}" dist/*.tar.gz dist/checksums.txt \
+              --title "FireGate ${TAG}" --notes-file "${notes}"
+          else
+            gh release create "${TAG}" dist/*.tar.gz dist/checksums.txt \
+              --title "FireGate ${TAG}" --generate-notes
+          fi
