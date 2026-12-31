@@ -11,8 +11,9 @@ Three front doors, one engine:
 
 - **CLI / CI gate** — `firegate run --env staging` with exit codes and
   JUnit/HTML/JSON reports.
-- **Embedded UI** — `firegate ui` serves a Postman-class interface on
-  localhost that edits the same YAML files (comments and order preserved).
+- **Embedded UI** — `firegate ui` serves an APIDog-style interface on
+  localhost (collection tree, request tabs, response below the request)
+  that edits the same YAML files (comments and order preserved).
 - **Agents** — a documented local REST API with OpenAPI, plus an MCP
   wrapper (`firegate mcp`) so AI agents can create suites, run the gate,
   read failures, and fix them.
@@ -145,7 +146,7 @@ Suite definitions never live there — they stay in your project.
 ```bash
 go build -o firegate ./cmd/firegate
 go test ./...
-./scripts/build-release.sh v0.1.0   # Windows/macOS/Linux, amd64+arm64, checksums
+./scripts/build-release.sh v0.2.0   # Windows/macOS/Linux, amd64+arm64, checksums
 ```
 
 ## Licence
