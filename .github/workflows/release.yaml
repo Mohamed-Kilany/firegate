@@ -101,7 +101,7 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ steps.tag.outputs.version }}
-        run: ./scripts/build-release.sh "${VERSION}"
+        run: bash ./scripts/build-release.sh "${VERSION}"
 
       - name: Publish GitHub Release
         shell: bash
