@@ -262,6 +262,7 @@ function treeRow(o) {
     html += `<span class="method ${esc(o.method)}">${esc(o.method)}</span>`;
   } else {
     html += `<span class="twisty${o.collapsed ? '' : ' open'}${o.hasChildren ? '' : ' leaf'}">▶</span>`;
+    html += `<span class="folder-ico"><svg width="15" height="13" viewBox="0 0 16 14" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M1 3.5A1.5 1.5 0 0 1 2.5 2h3l1.7 2H13.5A1.5 1.5 0 0 1 15 5.5v6A1.5 1.5 0 0 1 13.5 13h-11A1.5 1.5 0 0 1 1 11.5v-8z"/></svg></span>`;
     if (o.status) html += `<span class="status-dot ${o.status}" title="${o.status}"></span>`;
   }
   html += `<span class="label">${highlight(o.label, o.q)}</span>`;
@@ -451,6 +452,15 @@ function renderTabs() {
     };
     bar.appendChild(el);
   }
+  const plus = document.createElement('button');
+  plus.id = 'tabPlusBtn';
+  plus.textContent = '＋';
+  plus.title = state.sel ? 'Add step to this scenario' : 'New suite';
+  plus.onclick = () => {
+    if (state.sel) addStep(state.sel.file, state.sel.phase, state.sel.phaseIndex);
+    else newSuite();
+  };
+  bar.appendChild(plus);
 }
 
 let saveTimer = null;
@@ -486,17 +496,10 @@ function kvRows(map, onChange, keyPh = 'key', valPh = 'value') {
   const entries = Object.entries(map || {});
   const render = () => {
     wrap.innerHTML = '';
-    if (!entries.length) {
-      const hint = document.createElement('p');
-      hint.className = 'hint';
-      hint.textContent = 'None set.';
-      wrap.appendChild(hint);
-    } else {
-      const head = document.createElement('div');
-      head.className = 'kv-head';
-      head.innerHTML = `<span>${esc(keyPh)}</span><span>${esc(valPh)}</span><span></span>`;
-      wrap.appendChild(head);
-    }
+    const head = document.createElement('div');
+    head.className = 'kv-head';
+    head.innerHTML = `<span>${esc(keyPh)}</span><span>${esc(valPh)}</span><span></span>`;
+    wrap.appendChild(head);
     entries.forEach(([k, v], i) => {
       const row = document.createElement('div');
       row.className = 'kv-row';
@@ -513,6 +516,7 @@ function kvRows(map, onChange, keyPh = 'key', valPh = 'value') {
       wrap.appendChild(row);
     });
     const add = document.createElement('button');
+    add.className = 'kv-add';
     add.textContent = '＋ Add';
     add.onclick = () => { entries.push(['', '']); render(); };
     wrap.appendChild(add);
@@ -529,7 +533,12 @@ function renderEditor() {
     return;
   }
   const { step } = cur;
-  $('#methodSelect').value = step.request.method || 'GET';
+  $('#breadcrumb').innerHTML =
+    `${esc(cur.suite.name)}<span class="crumb-sep">/</span>${esc(cur.scenario.name)}` +
+    `<span class="crumb-sep">/</span><span class="crumb-last">${esc(step.name)}</span>`;
+  const methodSel = $('#methodSelect');
+  methodSel.value = step.request.method || 'GET';
+  methodSel.className = methodSel.value;
   $('#urlInput').value = step.request.url || '';
   $$('#editorTabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === state.tab));
   body.innerHTML = '';
@@ -582,14 +591,14 @@ function renderEditor() {
       : step.request.bodyForm ? 'form'
       : step.request.bodyRaw !== undefined ? 'raw' : 'none';
     body.innerHTML = `
-      <label class="row">Body kind
-        <select id="bodyKind">
-          ${['none','json','form','raw'].map(k => `<option ${kind === k ? 'selected' : ''}>${k}</option>`).join('')}
-        </select>
-      </label><div id="bodyEditor"></div>`;
+      <div class="seg" id="bodyKind">
+        ${[['none','none'],['json','JSON'],['form','form-data'],['raw','raw']]
+          .map(([k, label]) => `<button data-kind="${k}" class="${kind === k ? 'active' : ''}">${label}</button>`).join('')}
+      </div><div id="bodyEditor"></div>`;
     const ed = $('#bodyEditor');
+    let bodyKind = kind;
     const renderBody = () => {
-      const k = $('#bodyKind').value;
+      const k = bodyKind;
       ed.innerHTML = '';
       if (k === 'json') {
         const ta = document.createElement('textarea');
@@ -609,7 +618,11 @@ function renderEditor() {
         ed.appendChild(ta);
       }
     };
-    $('#bodyKind').onchange = renderBody;
+    $$('#bodyKind button').forEach(b => b.onclick = () => {
+      bodyKind = b.dataset.kind;
+      $$('#bodyKind button').forEach(x => x.classList.toggle('active', x === b));
+      renderBody();
+    });
     renderBody();
   } else if (state.tab === 'assertions') {
     const exp = step.expect || {};
@@ -743,29 +756,78 @@ async function appendToScenario(stepObj) {
   renderEditor();
 }
 
+const STATUS_TEXT = {200:'OK',201:'Created',202:'Accepted',204:'No Content',301:'Moved Permanently',
+  302:'Found',304:'Not Modified',400:'Bad Request',401:'Unauthorized',403:'Forbidden',404:'Not Found',
+  405:'Method Not Allowed',409:'Conflict',422:'Unprocessable Entity',429:'Too Many Requests',
+  500:'Internal Server Error',502:'Bad Gateway',503:'Service Unavailable'};
+
+function fmtSize(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(2) + ' KB';
+  return (bytes / 1024 / 1024).toFixed(2) + ' MB';
+}
+
 function renderResponse(stepResult) {
   state.lastStep = stepResult;
   if (!stepResult) return;
   const resp = stepResult.response;
-  $('#respMeta').textContent = resp
-    ? `${resp.status} · ${stepResult.durationMs}ms${stepResult.attempts > 1 ? ` · ${stepResult.attempts} attempts` : ''}`
-    : (stepResult.error || '');
+  const pill = $('#respStatus');
+  if (resp) {
+    pill.hidden = false;
+    pill.textContent = `${resp.status} ${STATUS_TEXT[resp.status] || ''}`.trim();
+    pill.className = resp.status < 300 ? 'ok' : (resp.status < 500 ? 'warn' : 'fail');
+    pill.id = 'respStatus';
+    const size = new Blob([resp.body || '']).size;
+    $('#respMeta').textContent =
+      `Time: ${stepResult.durationMs}ms · Size: ${fmtSize(size)}` +
+      (stepResult.attempts > 1 ? ` · ${stepResult.attempts} attempts` : '');
+  } else {
+    pill.hidden = true;
+    $('#respMeta').textContent = stepResult.error || '';
+  }
+  const assertions = stepResult.assertions || [];
+  const chip = $('#respTestsChip');
+  if (assertions.length) {
+    const passed = assertions.filter(a => a.passed).length;
+    chip.hidden = false;
+    chip.textContent = `${passed === assertions.length ? '✓' : '✗'} Tests ${passed}/${assertions.length}`;
+    chip.className = passed === assertions.length ? 'pass' : 'fail';
+    chip.id = 'respTestsChip';
+  } else {
+    chip.hidden = true;
+  }
   const box = $('#assertionsBox');
-  box.innerHTML = (stepResult.assertions || []).map(a =>
+  box.innerHTML = assertions.map(a =>
     `<div class="assertion ${a.passed ? 'pass' : 'fail'}">${a.passed ? '✓' : '✗'} ${esc(a.description)}` +
     (a.passed ? '' : ` — expected ${esc(a.expected)}, actual ${esc(a.actual)}`) + '</div>').join('') +
-    (stepResult.error ? `<div class="assertion fail">✗ ${esc(stepResult.error)}</div>` : '');
+    (stepResult.error ? `<div class="assertion fail">✗ ${esc(stepResult.error)}</div>` : '') ||
+    '<p class="hint">No tests on this step.</p>';
   renderRespBody();
+}
+
+function highlightJSON(text) {
+  const re = /(&quot;(?:\.|[^&])*?&quot;)(\s*:)?|\b(true|false)\b|\bnull\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+  return esc(text).replace(re, (m, str, colon, bool) => {
+    if (str) return colon ? `<span class="json-key">${str}</span>${colon}` : `<span class="json-string">${str}</span>`;
+    if (bool) return `<span class="json-bool">${m}</span>`;
+    if (m === 'null') return `<span class="json-null">${m}</span>`;
+    return `<span class="json-number">${m}</span>`;
+  });
 }
 
 function renderRespBody() {
   const st = state.lastStep;
   const el = $('#respBody');
   $$('#respTabs button').forEach(b => b.classList.toggle('active', b.dataset.rtab === state.rtab));
-  if (!st) { el.textContent = 'Run a step to see the response.'; return; }
-  if (state.rtab === 'body') {
+  $('#respEmpty').hidden = !!st;
+  $('#assertionsBox').hidden = !st || state.rtab !== 'tests';
+  el.hidden = !st || state.rtab === 'tests';
+  if (!st) { el.textContent = ''; return; }
+  if (state.rtab === 'tests') {
+    return;
+  } else if (state.rtab === 'body') {
     const raw = st.response ? st.response.body : '';
-    try { el.textContent = JSON.stringify(JSON.parse(raw), null, 2); }
+    try { el.innerHTML = highlightJSON(JSON.stringify(JSON.parse(raw), null, 2)); }
     catch { el.textContent = raw || '(empty)'; }
   } else if (state.rtab === 'headers') {
     el.textContent = Object.entries(st.response?.headers || {}).map(([k, v]) => `${k}: ${v}`).join('\n') || '(none)';
@@ -781,6 +843,9 @@ function renderRespBody() {
 
 async function runGate(opts, label) {
   log(`Running ${label} (env ${state.env || 'default'})…`);
+  const sendBtn = $('#sendBtn');
+  sendBtn.disabled = true;
+  sendBtn.textContent = 'Sending…';
   $('#runSummary').textContent = 'Running…';
   $('#runSummary').className = '';
   try {
@@ -815,6 +880,9 @@ async function runGate(opts, label) {
     $('#runSummary').textContent = 'Error: ' + e.message;
     $('#runSummary').className = 'fail';
     log('Run failed: ' + e.message);
+  } finally {
+    sendBtn.disabled = false;
+    sendBtn.textContent = 'Send';
   }
 }
 
@@ -1027,7 +1095,7 @@ async function init() {
   $('#tree').onkeydown = treeKeydown;
   $('#expandAllBtn').onclick = () => { state.collapsed.clear(); persistCollapsed(); renderTree(); };
   $('#collapseAllBtn').onclick = collapseAll;
-  $('#openWsBtn').onclick = openWorkspace;
+  $('#wsSwitcher').onclick = openWorkspace;
   $('#yamlCloseBtn').onclick = toggleYAML;
   document.addEventListener('click', e => { if (!e.target.closest('#ctxMenu')) closeCtxMenu(); });
   document.addEventListener('contextmenu', e => { if (!e.target.closest('#tree')) closeCtxMenu(); });
@@ -1036,15 +1104,41 @@ async function init() {
   $('#importBtn').onclick = openImport;
   $('#envSelect').onchange = e => { state.env = e.target.value; log('Environment: ' + state.env); };
   $('#runAllBtn').onclick = () => runGate({}, 'gate');
-  $('#runSuiteBtn').onclick = () => {
+  $('#runGateBtn2').onclick = () => { $('#runMenu').hidden = true; runGate({}, 'gate'); };
+  $('#runMenuBtn').onclick = e => { e.stopPropagation(); $('#runMenu').hidden = !$('#runMenu').hidden; };
+  document.addEventListener('click', e => {
+    if (!e.target.closest('.run-menu-wrap')) $('#runMenu').hidden = true;
+  });
+  $('#respTestsChip').onclick = () => { state.rtab = 'tests'; renderRespBody(); };
+  const splitter = $('#splitter');
+  splitter.onmousedown = e => {
+    e.preventDefault();
+    const pane = $('#responsePane');
+    const startY = e.clientY;
+    const startH = pane.getBoundingClientRect().height;
+    const move = ev => {
+      const h = Math.max(110, Math.min(innerHeight - 320, startH + startY - ev.clientY));
+      pane.style.height = h + 'px';
+    };
+    const up = () => {
+      document.removeEventListener('mousemove', move);
+      document.removeEventListener('mouseup', up);
+    };
+    document.addEventListener('mousemove', move);
+    document.addEventListener('mouseup', up);
+  };
+  $('#runSuiteBtn').onclick = () => { $('#runMenu').hidden = true;
     const file = state.sel?.file || state.context?.file;
     if (file) runGate({ suite: file }, 'suite');
   };
-  $('#runScenarioBtn').onclick = () => { const c = currentStep(); if (c) runGate({ suite: state.sel.file, scenario: c.scenario.name }, 'scenario'); };
+  $('#runScenarioBtn').onclick = () => { $('#runMenu').hidden = true; const c = currentStep(); if (c) runGate({ suite: state.sel.file, scenario: c.scenario.name }, 'scenario'); };
   const runStep = () => { const c = currentStep(); if (c) runGate({ suite: state.sel.file, scenario: c.scenario.name, step: c.step.name }, 'step'); };
-  $('#runStepBtn').onclick = runStep;
+  $('#runStepBtn').onclick = () => { $('#runMenu').hidden = true; runStep(); };
   $('#sendBtn').onclick = runStep;
-  $('#methodSelect').onchange = e => edit(['request', 'method'], e.target.value);
+  $('#methodSelect').onchange = e => {
+    e.target.className = e.target.value;
+    edit(['request', 'method'], e.target.value);
+  };
   $('#urlInput').onchange = e => edit(['request', 'url'], e.target.value);
   $$('#editorTabs button').forEach(b => b.onclick = () => { state.tab = b.dataset.tab; renderEditor(); });
   $$('#respTabs button').forEach(b => b.onclick = () => { state.rtab = b.dataset.rtab; renderRespBody(); });

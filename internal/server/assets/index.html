@@ -8,126 +8,153 @@
 </head>
 <body>
 <div id="app">
-  <nav id="rail">
-    <div class="rail-logo" title="FireGate">FG</div>
-    <button class="rail-btn active" data-view="editor" title="Suites">▦</button>
-    <button class="rail-btn" data-view="history" title="Run history">◷</button>
-    <button class="rail-btn" data-view="environments" title="Environments">◎</button>
-    <button class="rail-btn" data-view="settings" title="Settings">⚙</button>
-    <div class="rail-spacer"></div>
-    <button class="rail-btn" id="themeBtn" title="Toggle theme">◐</button>
-  </nav>
-
-  <aside id="treePane">
-    <div class="pane-head">
+  <header id="appHeader">
+    <div class="brand"><span class="brand-mark">FG</span><span class="brand-name">FireGate</span></div>
+    <button id="wsSwitcher" title="Open another workspace folder">
       <span class="ws-title"><span id="wsName">Workspace</span><span id="wsPath" title=""></span></span>
-      <span class="head-actions">
-        <button id="openWsBtn" title="Open another workspace folder">Open</button>
-        <button id="newSuiteBtn" title="New suite">＋</button>
-        <button id="importBtn" title="Import Postman / OpenAPI / curl">⇩</button>
-        <button id="refreshBtn" title="Reload from files">⟳</button>
-      </span>
-    </div>
-    <div id="treeTools">
-      <input id="treeSearch" type="search" placeholder="Search suites, scenarios, steps…" autocomplete="off">
-      <button id="expandAllBtn" title="Expand all">⊞</button>
-      <button id="collapseAllBtn" title="Collapse all">⊟</button>
-    </div>
-    <div id="tree" tabindex="0" role="tree" aria-label="Suites, scenarios and steps"></div>
-    <div id="issuesBox"></div>
-  </aside>
+      <span class="ws-caret">▾</span>
+    </button>
+    <span class="spacer"></span>
+    <button id="runAllBtn" title="Run the whole gate">▶ Run gate</button>
+    <label id="envSwitcher" title="Environment">
+      <span class="env-icon">◎</span>
+      <select id="envSelect" aria-label="Environment"></select>
+    </label>
+    <button id="paletteBtn" class="icon-btn" title="Command palette (Ctrl+K)">⌘K</button>
+    <button id="themeBtn" class="icon-btn" title="Toggle theme">◐</button>
+  </header>
 
-  <main id="mainPane">
-    <div id="topbar">
-      <label>Env
-        <select id="envSelect"></select>
-      </label>
-      <button id="runStepBtn" title="Run selected step (Ctrl+Enter)">▶ Step</button>
-      <button id="runScenarioBtn" title="Run selected scenario">▶ Scenario</button>
-      <button id="runSuiteBtn" title="Run selected suite">▶ Suite</button>
-      <button id="runAllBtn" class="primary" title="Run the whole gate">▶▶ Run gate</button>
-      <span id="runSummary"></span>
-      <span class="spacer"></span>
-      <button id="paletteBtn" title="Command palette (Ctrl+K)">⌘K</button>
-      <button id="consoleBtn" title="Toggle console">Console</button>
-    </div>
+  <div id="workArea">
+    <nav id="rail">
+      <button class="rail-btn active" data-view="editor" title="APIs"><span class="rail-ico">▦</span><span class="rail-label">APIs</span></button>
+      <button class="rail-btn" data-view="history" title="Run history"><span class="rail-ico">◷</span><span class="rail-label">History</span></button>
+      <button class="rail-btn" data-view="environments" title="Environments"><span class="rail-ico">◎</span><span class="rail-label">Envs</span></button>
+      <button class="rail-btn" data-view="settings" title="Settings"><span class="rail-ico">⚙</span><span class="rail-label">Settings</span></button>
+    </nav>
 
-    <section id="editorView">
-      <div id="tabsBar"></div>
-      <div id="requestBar">
-        <select id="methodSelect">
-          <option>GET</option><option>POST</option><option>PUT</option>
-          <option>PATCH</option><option>DELETE</option><option>HEAD</option><option>OPTIONS</option>
-        </select>
-        <input id="urlInput" type="text" spellcheck="false" placeholder="{{baseUrl}}/path">
-        <button id="sendBtn" class="primary">Send</button>
-        <button id="snippetBtn" title="Export code snippet">Code</button>
-        <button id="yamlBtn" title="View / edit the YAML file">YAML</button>
+    <aside id="treePane">
+      <div class="pane-head">
+        <span class="pane-title">APIs</span>
+        <span class="head-actions">
+          <button id="newSuiteBtn" title="New suite">＋</button>
+          <button id="importBtn" title="Import Postman / OpenAPI / curl">⇩</button>
+          <button id="refreshBtn" title="Reload from files">⟳</button>
+          <button id="expandAllBtn" title="Expand all">⊞</button>
+          <button id="collapseAllBtn" title="Collapse all">⊟</button>
+        </span>
       </div>
-      <div id="editorTabs">
-        <button data-tab="params" class="active">Params</button>
-        <button data-tab="headers">Headers</button>
-        <button data-tab="auth">Auth</button>
-        <button data-tab="body">Body</button>
-        <button data-tab="assertions">Assertions</button>
-        <button data-tab="extract">Extract</button>
-        <button data-tab="flow">Flow</button>
+      <div id="treeTools">
+        <input id="treeSearch" type="search" placeholder="Search" autocomplete="off">
       </div>
-      <div id="tabBody"></div>
-      <div id="yamlPane" hidden>
-        <div class="yaml-head"><span id="yamlFile"></span><span class="yaml-actions"><button id="yamlCloseBtn">Close</button><button id="yamlSaveBtn" class="primary">Save file</button></span></div>
-        <textarea id="yamlText" spellcheck="false"></textarea>
+      <div id="tree" tabindex="0" role="tree" aria-label="Suites, scenarios and steps"></div>
+      <div id="issuesBox"></div>
+    </aside>
+
+    <main id="mainPane">
+      <section id="editorView">
+        <div id="tabsBar"></div>
+        <div id="breadcrumb"></div>
+        <div id="requestBar">
+          <div id="requestLine">
+            <select id="methodSelect" aria-label="Method">
+              <option>GET</option><option>POST</option><option>PUT</option>
+              <option>PATCH</option><option>DELETE</option><option>HEAD</option><option>OPTIONS</option>
+            </select>
+            <input id="urlInput" type="text" spellcheck="false" placeholder="{{baseUrl}}/path" aria-label="URL">
+          </div>
+          <button id="sendBtn" class="primary" title="Send request / run step (Ctrl+Enter)">Send</button>
+          <div class="run-menu-wrap">
+            <button id="runMenuBtn" title="Run options">▾</button>
+            <div id="runMenu" hidden>
+              <button id="runStepBtn">▶ Run step</button>
+              <button id="runScenarioBtn">▶ Run scenario</button>
+              <button id="runSuiteBtn">▶ Run suite</button>
+              <button id="runGateBtn2">▶▶ Run gate</button>
+            </div>
+          </div>
+          <button id="snippetBtn" title="Export code snippet">Code</button>
+          <button id="yamlBtn" title="View / edit the YAML file">YAML</button>
+        </div>
+        <div id="editorTabs">
+          <button data-tab="params" class="active">Params</button>
+          <button data-tab="headers">Headers</button>
+          <button data-tab="body">Body</button>
+          <button data-tab="auth">Auth</button>
+          <button data-tab="assertions">Tests</button>
+          <button data-tab="extract">Extract</button>
+          <button data-tab="flow">Flow</button>
+        </div>
+        <div id="tabBody"></div>
+        <div id="yamlPane" hidden>
+          <div class="yaml-head"><span id="yamlFile"></span><span class="yaml-actions"><button id="yamlCloseBtn">Close</button><button id="yamlSaveBtn" class="primary">Save file</button></span></div>
+          <textarea id="yamlText" spellcheck="false"></textarea>
+        </div>
+
+        <div id="splitter" title="Drag to resize response"></div>
+        <aside id="responsePane">
+          <div id="respHead">
+            <span class="resp-title">Response</span>
+            <span id="respStatus" hidden></span>
+            <span id="respMeta"></span>
+            <button id="respTestsChip" hidden></button>
+            <span class="spacer"></span>
+            <div id="respTabs">
+              <button data-rtab="body" class="active">Body</button>
+              <button data-rtab="headers">Headers</button>
+              <button data-rtab="tests">Test Results</button>
+              <button data-rtab="request">Request</button>
+              <button data-rtab="extracted">Extracted</button>
+            </div>
+          </div>
+          <div id="respEmpty">Click <strong>Send</strong> to get a response</div>
+          <div id="assertionsBox" hidden></div>
+          <pre id="respBody" hidden></pre>
+        </aside>
+      </section>
+
+      <section id="historyView" hidden>
+        <h2>Run history</h2>
+        <div id="historyList"></div>
+        <pre id="historyDetail"></pre>
+      </section>
+
+      <section id="environmentsView" hidden>
+        <h2>Environments</h2>
+        <p class="hint">Variables per environment, stored in firegate.yaml. Secrets belong in the OS environment or .env, referenced as {{env.NAME}} — never here.</p>
+        <div id="envList"></div>
+        <div class="row">
+          <input id="newEnvName" placeholder="new environment name">
+          <button id="addEnvBtn">Add environment</button>
+        </div>
+      </section>
+
+      <section id="settingsView" hidden>
+        <h2>Settings</h2>
+        <label class="row">Theme
+          <select id="setTheme"><option value="light">Light</option><option value="dark">Dark</option></select>
+        </label>
+        <label class="row">Font size
+          <input id="setFont" type="number" min="11" max="18">
+        </label>
+        <label class="row">Default environment
+          <input id="setEnv" type="text">
+        </label>
+        <button id="saveSettingsBtn" class="primary">Save settings</button>
+        <p class="hint">Settings live in ~/.firegate/settings.json. Suite definitions always live in workspace files.</p>
+      </section>
+
+      <div id="consolePane" hidden>
+        <div class="console-head"><span>Console</span><button id="consoleClear">Clear</button></div>
+        <pre id="consoleLog"></pre>
       </div>
-    </section>
+    </main>
+  </div>
 
-    <section id="historyView" hidden>
-      <h2>Run history</h2>
-      <div id="historyList"></div>
-      <pre id="historyDetail"></pre>
-    </section>
-
-    <section id="environmentsView" hidden>
-      <h2>Environments</h2>
-      <p class="hint">Variables per environment, stored in firegate.yaml. Secrets belong in the OS environment or .env, referenced as {{env.NAME}} — never here.</p>
-      <div id="envList"></div>
-      <div class="row">
-        <input id="newEnvName" placeholder="new environment name">
-        <button id="addEnvBtn">Add environment</button>
-      </div>
-    </section>
-
-    <section id="settingsView" hidden>
-      <h2>Settings</h2>
-      <label class="row">Theme
-        <select id="setTheme"><option value="light">Light</option><option value="dark">Dark</option></select>
-      </label>
-      <label class="row">Font size
-        <input id="setFont" type="number" min="11" max="18">
-      </label>
-      <label class="row">Default environment
-        <input id="setEnv" type="text">
-      </label>
-      <button id="saveSettingsBtn" class="primary">Save settings</button>
-      <p class="hint">Settings live in ~/.firegate/settings.json. Suite definitions always live in workspace files.</p>
-    </section>
-
-    <div id="consolePane" hidden>
-      <div class="console-head"><span>Console</span><button id="consoleClear">Clear</button></div>
-      <pre id="consoleLog"></pre>
-    </div>
-  </main>
-
-  <aside id="responsePane">
-    <div class="pane-head"><span>Response</span><span id="respMeta"></span></div>
-    <div id="assertionsBox"></div>
-    <div id="respTabs">
-      <button data-rtab="body" class="active">Body</button>
-      <button data-rtab="headers">Headers</button>
-      <button data-rtab="request">Request sent</button>
-      <button data-rtab="extracted">Extracted</button>
-    </div>
-    <pre id="respBody">Run a step to see the response.</pre>
-  </aside>
+  <footer id="statusBar">
+    <span id="runSummary"></span>
+    <span class="spacer"></span>
+    <button id="consoleBtn" title="Toggle console">Console</button>
+  </footer>
 </div>
 
 <div id="modal" hidden>
